@@ -1,3 +1,4 @@
+
 # Node
 node_modules/
 dist/
@@ -5,9 +6,11 @@ build/
 
 # Python
 venv/
+venv312/
 .venv/
 __pycache__/
 *.pyc
+*.pyo
 
 # Environment variables
 .env
@@ -27,5 +30,13 @@ __pycache__/
 
 # System files
 .DS_Store
-Thumbs.dbbackend/uploads/*
+Thumbs.db
+
+# Backend uploads
+backend/uploads/*
 !backend/uploads/.gitkeep
+
+# Python model and library files
+*.pt
+*.pth
+*.onnx
