@@ -42,3 +42,10 @@ Start at 100, subtract 10 points per defect, minimum 0.
 - A rejected inspection keeps the AI score for reference but is left out of the average and the defect counts.
 
 The score is a triage estimate, not a certified textile-quality measurement.
+
+## Several AI models
+Every `.pt` file in `backend/weights/` is one selectable model (for example `defects.pt` and `defects_v2.pt`).
+`YOLO_WEIGHTS` in `.env` names the default one. With two or more files, the inspection workspace shows an "AI model"
+dropdown; the choice is used for upload, capture and live detect, and the model name is saved with the inspection.
+
+Uploads accept any image Pillow can read (JPG, PNG, WEBP, BMP, GIF, TIFF, and HEIC with `pip install pillow-heif`), up to 15 MB. The server converts it to JPEG or PNG and applies the camera rotation before analysis.

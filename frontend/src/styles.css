@@ -129,3 +129,13 @@ input:focus,textarea:focus,select:focus{border-color:var(--cy);box-shadow:0 0 0 
 .sheet .colors li small,.sheet .colors>small,.sheet .fine{color:#5b6b86}.sheet .fine{font-size:.78rem;margin-top:1.2rem}
 @media print{#root{display:none!important}.sheet-wrap{position:static;background:none;padding:0;overflow:visible}.sheet{width:100%;padding:0;border-radius:0}.sheet-bar{display:none}.sheet .frame,.sheet tr{break-inside:avoid}}
 @media (max-width:760px){.facts{grid-template-columns:1fr}.sheet-wrap{padding:.6rem}.sheet{padding:1rem}}
+.mpick{position:relative;z-index:30}
+.mpick-btn{display:inline-flex;align-items:center;gap:.45rem;background:#ffffff12;color:#e6efff;border:1px solid #ffffff30;border-radius:10px;padding:.35rem .7rem;font-size:.85rem;cursor:pointer;transition:border-color .15s,background .15s}
+.mpick-btn:hover,.mpick-btn.open{background:#00d4ff1a;border-color:var(--cy)}
+.mpick-btn svg:first-child{color:var(--cy)}.mpick-btn small{color:#8da2c6;font-size:.72rem;text-transform:uppercase;letter-spacing:.06em}
+.mpick-btn b{font:700 .8rem "JetBrains Mono",monospace;color:#fff}.mpick-btn svg:last-child{transition:transform .2s}.mpick-btn.open svg:last-child{transform:rotate(180deg)}
+.mpick-list{position:absolute;top:calc(100% + 6px);left:0;min-width:100%;margin:0;padding:.3rem;list-style:none;background:#0c1d3d;border:1px solid #00d4ff55;border-radius:12px;box-shadow:0 16px 32px -12px #000c;animation:rise .15s ease}
+.mpick-list button{display:flex;justify-content:space-between;align-items:center;gap:.8rem;width:100%;background:none;border:0;border-radius:8px;padding:.45rem .65rem;color:#cfe0ff;font:600 .82rem "JetBrains Mono",monospace;text-align:left;cursor:pointer;white-space:nowrap}
+.mpick-list button:hover{background:#00d4ff1f;color:#fff}.mpick-list button.on{color:var(--cy)}
+.mpick-list em{margin-left:.5rem;font:700 .62rem Manrope,sans-serif;font-style:normal;text-transform:uppercase;letter-spacing:.06em;color:#8da2c6;background:#ffffff14;padding:.05rem .4rem;border-radius:99px}
+@media (max-width:520px){.mpick-btn small{display:none}}
