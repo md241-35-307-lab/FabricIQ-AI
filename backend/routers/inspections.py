@@ -1,18 +1,47 @@
 import os, tempfile, traceback, uuid
+from io import BytesIO
 from datetime import datetime
 from typing import Literal
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile, File
 from pydantic import BaseModel
+from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy.orm import Session
 from database import get_db
 from models import Inspection, User
 from auth import current_user, require_roles
 import ai
+import model_registry
 
 router = APIRouter(prefix="/inspections", tags=["inspections"])
 UPLOAD_DIR = "uploads"
-ALLOWED = {"image/jpeg": ".jpg", "image/png": ".png"}
-MAX_BYTES = 5 * 1024 * 1024  # NFR-03
+try:                                    # optional: lets the app read HEIC/HEIF/AVIF photos (pip install pillow-heif)
+    import pillow_heif
+    pillow_heif.register_heif_opener()
+except Exception:
+    pass
+
+MAX_MB = 15
+MAX_BYTES = MAX_MB * 1024 * 1024         # NFR-03: file size is validated before processing
+MAX_SIDE = 4096                          # larger images are scaled down (keeps analysis fast)
+
+
+def normalize_image(data: bytes):
+    """Any image format Pillow can read (JPG, PNG, WEBP, BMP, GIF, TIFF, HEIC...) -> (bytes, ".jpg" or ".png").
+    The file is checked by really opening it, not by trusting the file name or the browser's type."""
+    try:
+        img = Image.open(BytesIO(data))
+        img.load()
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+        raise HTTPException(415, "This file is not a readable image. Try JPG, PNG, WEBP, BMP, GIF, TIFF or HEIC.")
+    img = ImageOps.exif_transpose(img)   # phone photos: apply the camera's rotation
+    img.thumbnail((MAX_SIDE, MAX_SIDE))
+    has_alpha = img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info)
+    out = BytesIO()
+    if has_alpha:
+        img.convert("RGBA").save(out, "PNG")
+        return out.getvalue(), ".png"
+    img.convert("RGB").save(out, "JPEG", quality=92)
+    return out.getvalue(), ".jpg"
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 
@@ -41,18 +70,17 @@ def _out(i: Inspection, names=None):
 
 # FR-03/04/05/06/07/11 — inspectors only
 @router.post("/analyze", status_code=201)
-async def analyze(file: UploadFile = File(...), db: Session = Depends(get_db),
+async def analyze(file: UploadFile = File(...), model: str | None = Form(None), db: Session = Depends(get_db),
                   user: User = Depends(require_roles("inspector"))):
-    if file.content_type not in ALLOWED:
-        raise HTTPException(415, "Only JPG or PNG images are supported.")
     data = await file.read()
     if len(data) > MAX_BYTES:
-        raise HTTPException(413, "Image is larger than 5 MB.")
-    path = os.path.join(UPLOAD_DIR, uuid.uuid4().hex + ALLOWED[file.content_type])
+        raise HTTPException(413, f"Image is larger than {MAX_MB} MB.")
+    data, ext = normalize_image(data)          # any readable image format -> JPEG or PNG
+    path = os.path.join(UPLOAD_DIR, uuid.uuid4().hex + ext)
     with open(path, "wb") as f:
         f.write(data)
     try:
-        result = ai.analyze(path)
+        result = ai.analyze(path, model)
     except Exception as e:
         traceback.print_exc()   # full error in the backend terminal
         os.remove(path)
@@ -97,13 +125,22 @@ def history(db: Session = Depends(get_db), user: User = Depends(current_user)):
 @router.get("/classes")
 def classes(db: Session = Depends(get_db), user: User = Depends(current_user)):
     """Class names for the draw-box list: the model's own classes plus any class seen in saved results."""
-    m = ai._load()
-    names = [m.names[i] for i in sorted(m.names)] if m else []
+    names = []
+    for n in model_registry.available():              # classes of every available model
+        m = model_registry.get(n)[0]
+        if m:
+            names += [m.names[i] for i in sorted(m.names) if m.names[i] not in names]
     for i in db.query(Inspection).all():
         for d in (i.reviewed_results or i.ai_results.get("detections", [])):
             if d["class"] not in names:
                 names.append(d["class"])
     return {"classes": names}
+
+
+@router.get("/models")
+def models(user: User = Depends(current_user)):
+    """AI models the inspector can choose from (one per .pt file in backend/weights)."""
+    return {"models": model_registry.available(), "default": model_registry.resolve(None)}
 
 
 @router.get("/stats")
@@ -136,7 +173,7 @@ def report(iid: int, db: Session = Depends(get_db), user: User = Depends(current
     return {"inspection_id": i.id, "inspector": owner.name, "date": i.created_at.isoformat(),
             "reviewed_at": i.reviewed_at.isoformat() if i.reviewed_at else None, "decision": i.status,
             "image": f"/uploads/{os.path.basename(i.image_path)}", "width": a.get("width"), "height": a.get("height"),
-            "quality_score": i.quality_score, "score_rule": ai.SCORE_RULE, "colors": a.get("colors", []),
+            "model": a.get("model"), "quality_score": i.quality_score, "score_rule": ai.SCORE_RULE, "colors": a.get("colors", []),
             "defects": i.reviewed_results, "notes": i.notes,
             "disclaimer": "AI output is a visual estimate and requires human judgment."}
 
@@ -154,20 +191,19 @@ def delete(iid: int, db: Session = Depends(get_db), user: User = Depends(require
 
 # Real-time camera preview: detect only, nothing is saved to the database
 @router.post("/predict")
-def predict(file: UploadFile = File(...), user: User = Depends(require_roles("inspector"))):
-    if file.content_type not in ALLOWED:
-        raise HTTPException(415, "Only JPG or PNG images are supported.")
+def predict(file: UploadFile = File(...), model: str | None = Form(None), user: User = Depends(require_roles("inspector"))):
     data = file.file.read()
     if len(data) > MAX_BYTES:
-        raise HTTPException(413, "Image is larger than 5 MB.")
-    with tempfile.NamedTemporaryFile(delete=False, suffix=ALLOWED[file.content_type]) as f:
+        raise HTTPException(413, f"Image is larger than {MAX_MB} MB.")
+    data, ext = normalize_image(data)
+    with tempfile.NamedTemporaryFile(delete=False, suffix=ext) as f:
         f.write(data)
     try:
-        r = ai.analyze(f.name)
+        r = ai.analyze(f.name, model)
     except Exception as e:
         traceback.print_exc()
         raise HTTPException(422, f"Detection failed: {type(e).__name__}: {e}")
     finally:
         os.remove(f.name)
     return {"width": r["width"], "height": r["height"], "detections": r["detections"],
-            "model_loaded": r["model_loaded"], "model_error": r["model_error"]}
+            "model_loaded": r["model_loaded"], "model_error": r["model_error"], "model": r["model"]}

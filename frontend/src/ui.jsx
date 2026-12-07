@@ -132,3 +132,38 @@ export function Colors({ colors }) {
     </div>
   );
 }
+
+export function ModelPicker({ value, onChange }) {
+  const [m, setM] = useState({ models: [], default: "" });
+  const [open, setOpen] = useState(false);
+  const box = useRef();
+  useEffect(() => { api("/inspections/models").then(setM).catch(() => {}); }, []);
+  useEffect(() => {   // close on outside click or Escape
+    if (!open) return;
+    const away = (e) => { if (!box.current?.contains(e.target)) setOpen(false); };
+    const esc = (e) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  if (m.models.length < 2) return null;   // hidden while only one model is installed
+  const cur = value || m.default;
+  return (
+    <div className="mpick" ref={box}>
+      <button type="button" className={open ? "mpick-btn open" : "mpick-btn"} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon n="chip" size={16} /><small>AI model</small><b>{cur}</b><Icon n="chevron" size={16} />
+      </button>
+      {open && (
+        <ul className="mpick-list" role="listbox" aria-label="AI model">
+          {m.models.map((n) => (
+            <li key={n} role="option" aria-selected={n === cur}>
+              <button type="button" className={n === cur ? "on" : ""} onClick={() => { onChange(n); setOpen(false); }}>
+                <span>{n}{n === m.default && <em>default</em>}</span>{n === cur && <Icon n="check" size={16} />}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

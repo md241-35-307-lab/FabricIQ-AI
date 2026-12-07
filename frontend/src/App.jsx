@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, setToken } from "./api.js";
 import { Icon, Logo } from "./icons.jsx";
-import { ThemeToggle, ScoreRing, Frame, DetList, DrawTools, Chip, Colors, ago, useClassList } from "./ui.jsx";
+import { ThemeToggle, ScoreRing, Frame, DetList, DrawTools, Chip, Colors, ago, useClassList, ModelPicker } from "./ui.jsx";
 
 const ROLES = {
   inspector: ["Quality Inspector", "Upload fabric, review AI-detected defects, save inspection records."],
@@ -106,7 +106,7 @@ function Auth({ mode, go, onLogin, notify }) {
 }
 
 /* ---------- Workspace ---------- */
-function Camera({ onCapture, onClose }) {
+function Camera({ onCapture, onClose, model }) {
   const v = useRef();
   const [facing, setFacing] = useState("environment");
   const [live, setLive] = useState(false);
@@ -138,6 +138,7 @@ function Camera({ onCapture, onClose }) {
         c.getContext("2d").drawImage(vid, 0, 0, c.width, c.height);
         const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.8));
         const form = new FormData(); form.append("file", new File([blob], "frame.jpg", { type: "image/jpeg" }));
+        if (model) form.append("model", model);
         const t0 = performance.now();
         try {
           const r = await api("/inspections/predict", { method: "POST", form });
@@ -152,7 +153,7 @@ function Camera({ onCapture, onClose }) {
     };
     tick();
     return () => { stop = true; };
-  }, [live]);
+  }, [live, model]);
 
   const snap = () => {
     const c = document.createElement("canvas");
@@ -191,6 +192,7 @@ function Inspect({ notify, onSaved }) {
   const [hover, setHover] = useState(null);
   const [draw, setDraw] = useState(false);
   const [newCls, setNewCls] = useState("");
+  const [model, setModel] = useState("");   // AI model chosen by the inspector ("" = default)
   const list = useClassList(dets);
   const drawCls = list.includes(newCls) ? newCls : list[0];
 
@@ -198,6 +200,7 @@ function Inspect({ notify, onSaved }) {
     if (!file) return;
     setBusy(true); setCam(false);
     const form = new FormData(); form.append("file", file);
+    if (model) form.append("model", model);
     try {
       const r = await api("/inspections/analyze", { method: "POST", form });
       setRes(r); setDets(r.ai_results.detections); setNotes(""); setDraw(false);
@@ -228,18 +231,19 @@ function Inspect({ notify, onSaved }) {
       <section className="stage">
         <div className="stage-bar">
           <label className="btn sm"><Icon n="upload" size={16} />Upload image
-            <input type="file" accept="image/jpeg,image/png" hidden disabled={busy} onChange={(e) => { run(e.target.files[0]); e.target.value = ""; }} /></label>
+            <input type="file" accept="image/*,.heic,.heif" hidden disabled={busy} onChange={(e) => { run(e.target.files[0]); e.target.value = ""; }} /></label>
           <button className="btn ghost dark sm" onClick={() => setCam(true)} disabled={busy || cam}><Icon n="camera" size={16} />Live camera</button>
+          <ModelPicker value={model} onChange={setModel} />
           {res && <button className="btn ghost dark sm" onClick={reset}>New scan</button>}
           <span className="stage-meta">{res ? `#${res.id} · ${a.width}×${a.height}px` : "Ready"}</span>
         </div>
         <div className="canvas" onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
           onDrop={(e) => { e.preventDefault(); setDrag(false); run(e.dataTransfer.files[0]); }}>
-          {cam ? <Camera onCapture={run} onClose={(m) => { setCam(false); m && notify(m, "err"); }} />
+          {cam ? <Camera model={model} onCapture={run} onClose={(m) => { setCam(false); m && notify(m, "err"); }} />
             : res ? <Frame src={res.image} dets={dets} w={a.width} h={a.height} hover={hover} setHover={setHover} scanning={busy}
               draw={pending && draw} onDraw={(box) => setDets([...dets, { class: drawCls, confidence: 1, manual: true, box }])} />
             : <div className={drag ? "drop on" : "drop"}>
-                {busy ? <><span className="orb" /><b>Analyzing fabric…</b></> : <><Icon n="scan" size={44} /><b>Drop a fabric image here</b><small>JPG or PNG, up to 5 MB, or use the live camera</small></>}
+                {busy ? <><span className="orb" /><b>Analyzing fabric…</b></> : <><Icon n="scan" size={44} /><b>Drop a fabric image here</b><small>Any image (JPG, PNG, WEBP, HEIC...), up to 15 MB, or use the live camera</small></>}
               </div>}
         </div>
       </section>
@@ -249,6 +253,7 @@ function Inspect({ notify, onSaved }) {
           <>
             <div className="score-row"><ScoreRing value={res.quality_score} size={116} />
               <div><b>Visual score</b><small>{pending ? "AI estimate" : res.status === "rejected" ? "AI estimate (result rejected)" : "Recalculated from confirmed findings"}, not a lab measurement</small><Chip s={res.status} /></div></div>
+            {a.model && <p className="muted">Detected with model: <b>{a.model}</b></p>}
             {!a.model_loaded && <p className="note"><Icon n="alert" size={16} /> Automatic detection is unavailable{a.model_error ? ` (${a.model_error})` : ""}. You can still draw defects manually and save.</p>}
             {pending && res.needs_review && <p className="note"><Icon n="alert" size={16} /> Human review required{a.model_loaded ? `: a detection is below ${Math.round((a.review_threshold ?? 0.5) * 100)}% confidence.` : "."}</p>}
             <Colors colors={a.colors} />

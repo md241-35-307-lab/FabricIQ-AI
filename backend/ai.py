@@ -7,27 +7,16 @@ can draw defects manually, and the reason is reported in the result instead of c
 import os
 from PIL import Image
 
-WEIGHTS = os.getenv("YOLO_WEIGHTS", "weights/defects.pt")
+import model_registry
+
 LOW_CONF = float(os.getenv("LOW_CONF", "0.5"))  # FR-11: below this confidence -> human review required
 CONF = float(os.getenv("YOLO_CONF", "0.25"))    # detection threshold, tune with ml/evaluate.py
 IMGSZ = int(os.getenv("YOLO_IMGSZ", "640"))
-_model = None
-_error = None   # why the model is unavailable; decided once, not retried on every request
 
 
-def _load():
-    global _model, _error
-    if _model is None and _error is None:
-        if not os.path.exists(WEIGHTS):
-            _error = f"weights file not found at {WEIGHTS}"
-        else:
-            try:
-                from ultralytics import YOLO
-                _model = YOLO(WEIGHTS)
-            except Exception as e:
-                _error = f"{type(e).__name__}: {str(e)[:160]}"
-                print("AI model could not be loaded:", e)
-    return _model
+def _load(model_name=None):
+    """The model with this name (the default model when None), or None if it cannot be loaded."""
+    return model_registry.get(model_name)[0]
 
 
 # ---- FR-07: preliminary visual score (rule-based, documented) -------------------------------------
@@ -58,10 +47,10 @@ def colors_of(path: str) -> list:
         return []
 
 
-def analyze(path: str) -> dict:
+def analyze(path: str, model_name: str | None = None) -> dict:
     w, h = Image.open(path).size          # raises for unreadable images (real input error)
-    model = _load()
-    dets, error = [], _error
+    model, error, used = model_registry.get(model_name)   # the model the inspector picked
+    dets = []
     if model:
         try:
             r = model(path, conf=CONF, imgsz=IMGSZ, verbose=False)[0]
@@ -77,6 +66,6 @@ def analyze(path: str) -> dict:
     ok = bool(model) and error is None
     score = ai_score(dets)                                                    # FR-07
     needs_review = (not ok) or any(d["confidence"] < LOW_CONF for d in dets)  # FR-11
-    return {"width": w, "height": h, "detections": dets, "model_loaded": ok, "model_error": error,
+    return {"width": w, "height": h, "detections": dets, "model_loaded": ok, "model_error": error, "model": used,
             "quality_score": score, "needs_review": needs_review, "review_threshold": LOW_CONF,
             "colors": colors_of(path)}                                        # FR-06
