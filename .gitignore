@@ -1,4 +1,3 @@
-
 # Node
 node_modules/
 dist/
@@ -6,13 +5,14 @@ build/
 
 # Python
 venv/
-venv312/
+venv*/
 .venv/
+.venv*/
+env/
 __pycache__/
 *.pyc
-*.pyo
 
-# Environment variables
+# Environment variables (keep the example file)
 .env
 .env.*
 !.env.example
@@ -24,7 +24,7 @@ __pycache__/
 # Logs
 *.log
 
-# Database
+# Database files
 *.db
 *.sqlite3
 
@@ -32,11 +32,6 @@ __pycache__/
 .DS_Store
 Thumbs.db
 
-# Backend uploads
+# Uploaded images (keep the folder itself)
 backend/uploads/*
 !backend/uploads/.gitkeep
-
-# Python model and library files
-*.pt
-*.pth
-*.onnx
